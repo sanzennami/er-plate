@@ -1,8 +1,25 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '1.2.1';
+  const APP_VERSION = '1.3.2';
   const FALLBACK_CHANGELOG = [
+    {
+      version: '1.3.2',
+      date: '2026-12-05',
+      items: [
+        "UI更新",
+      ],
+    },
+    {
+      version: APP_VERSION,
+      date: '2026-12-05',
+      items: ['恢复加载连排的紧凑间距调节，默认 −18px。预览可取消卡片高亮。'],
+    },
+    {
+      version: '1.3.0',
+      date: '2026-12-05',
+      items: ["更新装扮编辑界面，素材名称统一居中，支持撤销、重做与按号位锁定随机素材。", "全身立绘缩放上限提高至 320%，点击预览工具栏的铅笔进入立绘编辑。", "加载连排改用非负间距，预览、透明 PNG 与搭配分享图共用同一排列。", "队伍大厅默认名字字号调整为 18px。"],
+    },
     {
       version: '1.2.1',
       date: '2026-11-28',
@@ -395,6 +412,9 @@
     textY: 74.8,
   };
 
+  const ART_SCALE_MAX = { half: 160, full: 320 };
+  const maxArtScale = (role) => ART_SCALE_MAX[role.variant];
+
   const ROLE_DEFAULTS = {
     halfTransform: { x: 0, y: 0, scale: 100 },
     fullTransform: { x: 0, y: 0, scale: 100 },
@@ -424,7 +444,7 @@
     avatarScale: 100,
     nameOffsetX: 0,
     nameOffsetY: 0,
-    nameFontSize: 14,
+    nameFontSize: 18,
     nameMinWidth: 38.6,
     nameBgOpacity: 68,
   };
@@ -490,11 +510,17 @@
     subTrait: 'havoc',
   });
 
+  const ROLE_CARD_WIDTH = 306;
+  const SQUAD_GAP_DEFAULT = -18;
+  const SQUAD_GAP_MIN = -52;
+  const SQUAD_GAP_MAX = 64;
+  const squadCardStep = (squad) => ROLE_CARD_WIDTH + squad.cardGap;
+
   const makeDefaultSquad = () => ({
     selectedSlot: 0,
     squadNumber: '01',
     highlightMySquad: true,
-    cardGap: -38,
+    cardGap: SQUAD_GAP_DEFAULT,
     members: [
       makeRoleConfigByPreset({ charToken: 'YuMin', playerName: '核爆', coreTrait: '7300101', subTrait: 'havoc', borderHint: '樱花' }),
       makeRoleConfigByPreset({ charToken: 'Rio', playerName: '神秘吹风男', coreTrait: '7000601', subTrait: 'chaos', borderHint: '莉央' }),
@@ -547,6 +573,8 @@
       halfTransform: { ...freshRole.halfTransform, ...(rawRole?.halfTransform || {}) },
       fullTransform: { ...freshRole.fullTransform, ...(rawRole?.fullTransform || {}) },
     };
+    out.halfTransform.scale = num(out.halfTransform.scale, 100, 40, ART_SCALE_MAX.half);
+    out.fullTransform.scale = num(out.fullTransform.scale, 100, 40, ART_SCALE_MAX.full);
     const matchInPool = (pool, file, fb) => {
       if (!file) return fb;
       if (pool.includes(file)) return file;
@@ -589,6 +617,8 @@
     const savedTheme = localStorage.getItem(THEME_KEY);
     const base = {
       mode: 'role',
+      squadSpacingVersion: 2,
+      randomLocks: { role: [{}], squad: [{}, {}, {}], team: [{}, {}, {}, {}] },
       theme: savedTheme === 'dark' ? 'dark' : 'light',
       showClosedTeamSlots: true,
       selectedTeamSlot: 0,
@@ -615,6 +645,14 @@
       const saved = JSON.parse(rawCurrent || legacyRaw || 'null');
       if (!saved || typeof saved !== 'object') return base;
       const fromCalibratedRecent = migratedFromKey === 'er-plate-studio-calibrated-v10' || migratedFromKey === 'er-plate-studio-calibrated-v9';
+      for (const [mode, slots] of Object.entries(base.randomLocks)) {
+        slots.forEach((locks, index) => {
+          const fields = mode === 'team' ? ['background', 'avatar'] : ['skin', 'border', 'roleBackground', 'avatar'];
+          for (const field of fields) {
+            if (saved.randomLocks?.[mode]?.[index]?.[field] === true) locks[field] = true;
+          }
+        });
+      }
       base.mode = saved.mode === 'team' ? 'team' : (saved.mode === 'squad' ? 'squad' : 'role');
       base.showClosedTeamSlots = saved.showClosedTeamSlots !== false;
       base.selectedTeamSlot = num(saved.selectedTeamSlot, 0, 0, 3);
@@ -652,11 +690,14 @@
 
       if (saved.squad && typeof saved.squad === 'object') {
         const defSq = base.squad;
+        const savedGap = saved.squadSpacingVersion !== 2 && saved.squad.cardGap === 0
+          ? SQUAD_GAP_DEFAULT
+          : saved.squad.cardGap;
         base.squad = {
           selectedSlot: num(saved.squad.selectedSlot, 0, 0, 2),
           squadNumber: saved.squad.squadNumber !== undefined ? String(saved.squad.squadNumber) : defSq.squadNumber,
           highlightMySquad: saved.squad.highlightMySquad !== false,
-          cardGap: num(saved.squad.cardGap, defSq.cardGap, -54, 24),
+          cardGap: num(savedGap, defSq.cardGap, SQUAD_GAP_MIN, SQUAD_GAP_MAX),
           members: [0, 1, 2].map((idx) => sanitizeRoleObj(saved.squad.members?.[idx], defSq.members[idx])),
         };
       }
@@ -706,7 +747,6 @@
     }
   }
   let favorites = loadFavorites();
-  let favDrawerOpen = false;
 
   function saveFavorites() {
     try { localStorage.setItem(FAVORITES_KEY, JSON.stringify(favorites)); } catch {}
@@ -726,7 +766,7 @@
     return {
       artX: baseArtX + num(tf.x, 0, -45, 45),
       artY: baseArtY + num(tf.y, 0, -45, 45),
-      artWidth: baseArtW * (num(tf.scale, 100, 40, 180) / 100),
+      artWidth: baseArtW * (num(tf.scale, 100, 40, maxArtScale(r)) / 100),
       avatarX: ROLE_BASE.avatarX + num(r.avatarOffsetX, 0, -20, 40),
       avatarY: ROLE_BASE.avatarY + num(r.avatarOffsetY, 0, -25, 20),
       avatarWidth: ROLE_BASE.avatarWidth * (num(r.avatarScale, 100, 50, 160) / 100),
@@ -747,13 +787,144 @@
     return { avWidthPct, avX, avY, nameX, nameCenterY, nameMinWidth };
   }
 
-  let saveTimer;
-  function persist() {
+  let saveTimer = null;
+  function flushState() {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
-    }, 80);
+    saveTimer = null;
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
   }
+
+  function persist() {
+    recordEdit();
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(flushState, 80);
+  }
+
+  window.addEventListener('pagehide', () => {
+    if (saveTimer !== null) flushState();
+  });
+
+  // History tracks edited content. Navigation and random locks stay with the current session.
+  function snapshot(mode) {
+    if (mode === 'role') return JSON.stringify(state.role);
+    if (mode === 'squad') {
+      const { selectedSlot, ...content } = state.squad;
+      return JSON.stringify(content);
+    }
+    const { teamSlots, showClosedTeamSlots, teamFontKey, teamCustomFont } = state;
+    return JSON.stringify({ teamSlots, showClosedTeamSlots, teamFontKey, teamCustomFont });
+  }
+
+  const histories = Object.fromEntries(['role', 'squad', 'team'].map((mode) =>
+    [mode, { past: [], present: snapshot(mode), future: [] }]));
+  const historyLimit = 80;
+  let editGroup = null;
+  let editTimer;
+
+  function applySnapshot(mode, value) {
+    const data = JSON.parse(value);
+    if (mode === 'role') state.role = data;
+    else if (mode === 'squad') Object.assign(state.squad, data);
+    else Object.assign(state, data);
+  }
+
+  function syncHistoryButtons() {
+    const history = histories[state.mode];
+    const changed = editGroup?.mode === state.mode && editGroup.before !== snapshot(state.mode);
+    el('undoButton').disabled = !changed && !history.past.length;
+    el('redoButton').disabled = changed || !history.future.length;
+  }
+
+  function pushPast(history) {
+    history.past.push(history.present);
+    if (history.past.length > historyLimit) history.past.shift();
+  }
+
+  function recordEdit() {
+    const mode = state.mode;
+    if (editGroup?.mode !== mode) {
+      const history = histories[mode];
+      const next = snapshot(mode);
+      if (history.present !== next) {
+        pushPast(history);
+        history.present = next;
+        history.future.length = 0;
+      }
+    }
+    syncHistoryButtons();
+  }
+
+  function finishEditGroup(cancel = false) {
+    if (!editGroup) return;
+    const { mode, before } = editGroup;
+    editGroup = null;
+    clearTimeout(editTimer);
+    if (cancel) {
+      if (before !== snapshot(mode)) {
+        applySnapshot(mode, before);
+        renderControls();
+        renderPreview();
+      }
+    } else {
+      recordEdit();
+    }
+    syncHistoryButtons();
+  }
+
+  function groupEdit(key, delay) {
+    if (editGroup?.key !== key || editGroup.mode !== state.mode) {
+      finishEditGroup();
+      editGroup = { key, mode: state.mode, before: snapshot(state.mode) };
+    }
+    clearTimeout(editTimer);
+    if (delay) editTimer = setTimeout(finishEditGroup, delay);
+  }
+
+  function traverseHistory(redo) {
+    finishEditGroup();
+    const history = histories[state.mode];
+    const next = redo ? history.future.pop() : history.past.pop();
+    if (next === undefined) return;
+    if (redo) pushPast(history);
+    else history.future.push(history.present);
+    history.present = next;
+    applySnapshot(state.mode, next);
+    renderControls();
+    renderPreview();
+  }
+
+  const isTextEditor = (node) => node.isContentEditable ||
+    node.matches('textarea, input:not([type]), input[type="text"], input[type="search"], input[type="number"]');
+  document.addEventListener('input', (event) => {
+    const input = event.target;
+    if (input.matches('.picker-search')) return;
+    if (isTextEditor(input)) groupEdit(input, 500);
+    else if (input.type === 'color') groupEdit(input, 250);
+    else if (input.type === 'range' && editGroup?.key !== input) groupEdit(input);
+  }, true);
+  document.addEventListener('focusout', (event) => {
+    if (event.target === editGroup?.key) finishEditGroup();
+  }, true);
+  document.addEventListener('pointerdown', (event) => {
+    if (event.button === 0 && event.target.matches('input[type="range"]')) groupEdit(event.target);
+  }, true);
+  window.addEventListener('pointerup', () => {
+    const key = editGroup?.key;
+    if (key instanceof HTMLInputElement && key.type === 'range') {
+      setTimeout(() => { if (editGroup?.key === key) finishEditGroup(); }, 0);
+    }
+  });
+  window.addEventListener('pointercancel', () => {
+    if (editGroup?.key instanceof HTMLInputElement && editGroup.key.type === 'range') finishEditGroup(true);
+  });
+  document.addEventListener('change', (event) => {
+    if (event.target === editGroup?.key && ['range', 'color'].includes(event.target.type)) finishEditGroup();
+  });
+  document.addEventListener('click', (event) => {
+    if (event.target.closest('button, select') && event.target !== editGroup?.key) finishEditGroup();
+  }, true);
+  el('undoButton').addEventListener('click', () => traverseHistory(false));
+  el('redoButton').addEventListener('click', () => traverseHistory(true));
 
   let toastTimer;
   function showToast(msg) {
@@ -764,15 +935,93 @@
     toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
   }
 
-  let rolePosOpen = false;
-  let teamPosOpen = false;
-
-  const collapsedPickers = new Set();
-  const pickerScrollMap = new Map();
   const pickerSearchMap = new Map();
   const pickerFilterMap = new Map();
   const panelScrollEl = document.querySelector('.panel-scroll');
-  let outerScrollLockUntil = 0;
+  const materialLabels = { character: '实验体', skin: '皮肤', border: '边框', roleBackground: '背景', background: '背景', avatar: '头像' };
+  const editorViews = {
+    role: { tab: 'materials', material: 'character' },
+    squad: { tab: 'materials', material: 'character' },
+    team: { tab: 'materials', material: 'background' },
+  };
+  const randomFields = (mode = state.mode) => mode === 'team' ? ['background', 'avatar'] : ['skin', 'border', 'roleBackground', 'avatar'];
+  const currentLocks = () => {
+    const index = state.mode === 'team' ? state.selectedTeamSlot : state.mode === 'squad' ? state.squad.selectedSlot : 0;
+    return state.randomLocks[state.mode][index];
+  };
+  const lockIcon = (locked) => `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="11" width="12" height="9" rx="2"/><path d="${locked ? 'M8 11V8a4 4 0 0 1 8 0v3' : 'M8 11V8a4 4 0 0 1 7-2.6'}"/></svg>`;
+
+  function syncRandomControls() {
+    const locks = currentLocks();
+    const remaining = randomFields().filter((kind) => !locks[kind]).length;
+    const random = el(state.mode === 'team' ? 'randomTeamBtn' : 'randomRoleBtn');
+    random.textContent = `✦ 随机搭配 · ${remaining} 项`;
+    random.disabled = remaining === 0;
+    random.title = remaining ? `随机更换当前号位的 ${remaining} 类素材` : '已锁定全部可随机素材';
+    random.setAttribute('aria-label', remaining ? random.textContent : random.title);
+    const editor = el(state.mode === 'team' ? 'teamEditor' : 'roleEditor');
+    editor.querySelectorAll('[data-material]').forEach((btn) => {
+      const kind = btn.dataset.material;
+      btn.innerHTML = materialLabels[kind] + (locks[kind] ? lockIcon(true) : '');
+      btn.setAttribute('aria-label', materialLabels[kind] + (locks[kind] ? '，已锁定' : ''));
+    });
+    editor.querySelectorAll('[data-lock]').forEach((btn) => {
+      const locked = Boolean(locks[btn.dataset.lock]);
+      btn.innerHTML = lockIcon(locked) + (locked ? '已锁定' : '锁定');
+      btn.setAttribute('aria-pressed', String(locked));
+      btn.title = locked ? '解除随机锁定' : '锁定此素材，随机搭配时保留';
+    });
+    editor.querySelector('.clear-locks').hidden = remaining === randomFields().length;
+  }
+
+  function mountEditorTabs(editor, pickers) {
+    const isTeam = state.mode === 'team';
+    const nav = el(isTeam ? 'teamEditorTabs' : 'roleEditorTabs');
+    const view = editorViews[state.mode];
+    const tabs = { materials: '装扮', text: '文字与图标', adjust: '微调', ...(!isTeam && { favorites: '收藏' }) };
+    nav.innerHTML = Object.entries(tabs).map(([key, label]) =>
+      `<button type="button" data-editor-tab="${key}">${label}</button>`).join('');
+    const materials = editor.querySelector('.material-tabs');
+    materials.innerHTML = Object.keys(pickers).map((kind) =>
+      `<button type="button" data-material="${kind}">${materialLabels[kind]}</button>`).join('')
+      + '<button type="button" class="clear-locks" hidden>清除锁定</button>';
+
+    const refresh = () => {
+      editor.dataset.view = view.tab;
+      editor.dataset.activeMaterial = view.material;
+      editor.hidden = view.tab === 'favorites';
+      nav.querySelectorAll('[data-editor-tab]').forEach((btn) =>
+        btn.setAttribute('aria-pressed', String(btn.dataset.editorTab === view.tab)));
+      materials.querySelectorAll('[data-material]').forEach((btn) =>
+        btn.setAttribute('aria-pressed', String(btn.dataset.material === view.material)));
+      editor.querySelectorAll('[data-picker-kind]').forEach((node) => {
+        node.hidden = node.dataset.pickerKind !== view.material;
+      });
+      if (view.tab === 'materials') pickers[view.material].activate();
+      if (!isTeam) renderFavoritesDrawer();
+      syncRandomControls();
+    };
+    nav.onclick = (event) => {
+      const key = event.target.closest('[data-editor-tab]')?.dataset.editorTab;
+      if (!key) return;
+      view.tab = key;
+      refresh();
+      panelScrollEl.scrollTop = 0;
+    };
+    materials.onclick = (event) => {
+      const kind = event.target.closest('[data-material]')?.dataset.material;
+      if (kind) {
+        view.material = kind;
+        refresh();
+        return;
+      }
+      if (!event.target.closest('.clear-locks')) return;
+      randomFields().forEach((field) => delete currentLocks()[field]);
+      syncRandomControls();
+      persist();
+    };
+    refresh();
+  }
 
   const SKIN_COLOR_SWATCHES = [
     { color: '#78d9ff', title: '实机冰蓝（默认）' },
@@ -816,15 +1065,6 @@
     ],
   };
 
-  if (panelScrollEl) {
-    panelScrollEl.addEventListener('wheel', (e) => {
-      const insideGrid = e.target.closest('.asset-grid');
-      if (!insideGrid) {
-        outerScrollLockUntil = performance.now() + 140;
-      }
-    }, { passive: true });
-  }
-
   function fontSelectHtml(selectId, customInputId, barId, curKey, curCustom, labelText) {
     const isCustom = curKey === 'custom';
     return `<div class="field">
@@ -840,216 +1080,138 @@
 
   function pickerHtml(title, searchHint, kind, folder) {
     const pickerKey = `${state.mode}:${kind}`;
-    const isCollapsed = collapsedPickers.has(pickerKey);
-    const savedQuery = pickerSearchMap.get(pickerKey) || '';
     const activeCat = pickerFilterMap.get(pickerKey) || 'all';
-    const filters = PICKER_FILTERS[kind] || null;
-    const filterHtml = filters
-      ? `<div class="picker-filter-bar">${filters
-          .map((flt) => `<button type="button" class="picker-filter-chip${activeCat === flt.key ? ' active' : ''}" data-filter-key="${flt.key}">${esc(flt.label)}</button>`)
-          .join('')}</div>`
-      : '';
-
-    return `<div class="field picker${isCollapsed ? ' is-collapsed' : ''}" data-picker-kind="${kind}" data-folder="${folder}">
-      <div class="picker-head">
-        <span class="field-label">${title}</span>
-        <span class="picker-head-right">
-          <span class="picker-count"></span>
-          <button type="button" class="picker-locate-btn" title="在列表中滚动定位到当前已选素材">◎ 定位</button>
-          <button type="button" class="picker-collapse-btn">${isCollapsed ? '展开' : '收起'}</button>
-        </span>
+    const filters = PICKER_FILTERS[kind];
+    return `<div class="field picker" data-picker-kind="${kind}" data-folder="${folder}" hidden>
+      <div class="current-asset">
+        <img class="current-asset-thumb" alt="">
+        <div class="current-asset-meta"><small class="field-label">${title}</small><strong class="current-asset-name"></strong></div>
+        ${randomFields().includes(kind) ? `<button type="button" class="picker-lock" data-lock="${kind}"></button>` : ''}
       </div>
-      <input class="picker-search" type="search" value="${esc(savedQuery)}" placeholder="搜索${searchHint}…">
-      ${filterHtml}
+      <div class="library-toolbar">
+        <input class="picker-search" type="search" aria-label="搜索${materialLabels[kind]}" value="${esc(pickerSearchMap.get(pickerKey) || '')}" placeholder="搜索${searchHint}…">
+        <button type="button" class="picker-locate-btn" title="定位当前素材">◎ 定位</button>
+        <span class="picker-count"></span>
+      </div>
+      ${filters ? `<div class="picker-filter-bar">${filters.map((filter) =>
+        `<button type="button" class="picker-filter-chip${activeCat === filter.key ? ' active' : ''}" data-filter-key="${filter.key}">${esc(filter.label)}</button>`).join('')}</div>` : ''}
       <div class="asset-grid"></div>
+      <button type="button" class="picker-more" hidden>显示更多素材</button>
     </div>`;
   }
 
   function mountPicker(root, kind, getOptions, getSelected, onPick) {
     const box = root.querySelector(`[data-picker-kind="${kind}"]`);
-    if (!box) return null;
     const titleEl = box.querySelector('.field-label');
     const input = box.querySelector('.picker-search');
     const grid = box.querySelector('.asset-grid');
     const countEl = box.querySelector('.picker-count');
-    const locateBtn = box.querySelector('.picker-locate-btn');
-    const collapseBtn = box.querySelector('.picker-collapse-btn');
+    const more = box.querySelector('.picker-more');
     const filterChips = box.querySelectorAll('[data-filter-key]');
     const pickerKey = `${state.mode}:${kind}`;
-    const BATCH = 120;
-
+    const batch = 120;
     let currentList = [];
     let renderedCount = 0;
+    let ready = false;
 
-    const expandIfCollapsed = () => {
-      if (box.classList.contains('is-collapsed')) {
-        box.classList.remove('is-collapsed');
-        collapsedPickers.delete(pickerKey);
-        if (collapseBtn) collapseBtn.textContent = '收起';
-      }
-    };
-
-    if (collapseBtn) {
-      collapseBtn.addEventListener('click', () => {
-        const isNowCollapsed = box.classList.toggle('is-collapsed');
-        if (isNowCollapsed) collapsedPickers.add(pickerKey);
-        else collapsedPickers.delete(pickerKey);
-        collapseBtn.textContent = isNowCollapsed ? '展开' : '收起';
+    function syncSelected() {
+      const file = getSelected();
+      const thumb = box.querySelector('.current-asset-thumb');
+      thumb.hidden = !file;
+      if (file) thumb.src = assetPath(box.dataset.folder, file);
+      const name = box.querySelector('.current-asset-name');
+      name.textContent = cleanDisplayLabel(file, kind) || '未选择';
+      name.title = name.textContent;
+      grid.querySelectorAll('button[data-file]').forEach((button) => {
+        const selected = button.dataset.file === file;
+        button.classList.toggle('selected', selected);
+        button.setAttribute('aria-pressed', String(selected));
       });
     }
 
-    grid.addEventListener('mouseenter', () => { outerScrollLockUntil = 0; });
-    grid.addEventListener('mousemove', () => { outerScrollLockUntil = 0; }, { passive: true });
-    grid.addEventListener('mousedown', () => { outerScrollLockUntil = 0; });
-    grid.addEventListener('wheel', (e) => {
-      if (panelScrollEl && performance.now() < outerScrollLockUntil) {
-        e.preventDefault();
-        panelScrollEl.scrollTop += e.deltaY;
-      }
-    }, { passive: false });
-
-    const createOptionBtn = (file, sel) => {
-      const folder = box.dataset.folder;
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.dataset.file = file;
-      btn.className = `asset-option${file === sel ? ' selected' : ''}`;
-      const label = cleanDisplayLabel(file, kind);
-      const fullZh = rawZhLabel(file);
-      btn.title = USE_EXTRACTED && fullZh !== stripExt(file) ? `${fullZh}\n(${file})` : stripExt(file);
-      btn.innerHTML = `<img src="${assetPath(folder, file)}" alt="" loading="lazy"><span>${esc(label)}</span>`;
-      btn.addEventListener('click', () => {
-        grid.querySelectorAll('.asset-option.selected').forEach((node) => node.classList.remove('selected'));
-        btn.classList.add('selected');
-        pickerScrollMap.set(pickerKey, grid.scrollTop);
-        onPick(file);
-      });
-      return btn;
-    };
-
-    const appendMore = (targetCount) => {
-      const sel = getSelected();
+    function appendMore(targetCount) {
+      const selected = getSelected();
       const end = Math.min(currentList.length, targetCount);
-      if (end <= renderedCount) return;
-      const frag = document.createDocumentFragment();
+      const fragment = document.createDocumentFragment();
       for (let i = renderedCount; i < end; i += 1) {
-        frag.appendChild(createOptionBtn(currentList[i], sel));
+        const file = currentList[i];
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.file = file;
+        button.className = `asset-option${file === selected ? ' selected' : ''}`;
+        button.setAttribute('aria-pressed', String(file === selected));
+        const fullZh = rawZhLabel(file);
+        button.title = USE_EXTRACTED && fullZh !== stripExt(file) ? `${fullZh}
+(${file})` : stripExt(file);
+        button.innerHTML = `<img src="${assetPath(box.dataset.folder, file)}" alt="" loading="lazy"><span>${esc(cleanDisplayLabel(file, kind))}</span>`;
+        fragment.append(button);
       }
-      grid.appendChild(frag);
+      grid.append(fragment);
       renderedCount = end;
-    };
-
-    grid.addEventListener('scroll', () => {
-      pickerScrollMap.set(pickerKey, grid.scrollTop);
-      if (renderedCount < currentList.length && grid.scrollTop + grid.clientHeight >= grid.scrollHeight - 180) {
-        appendMore(renderedCount + BATCH);
-      }
-    }, { passive: true });
-
-    const rebuild = (preserveScroll = true) => {
-      const options = typeof getOptions === 'function' ? getOptions() : getOptions;
-      const q = (input.value || '').trim().toLowerCase();
-      pickerSearchMap.set(pickerKey, input.value || '');
-      const activeCat = pickerFilterMap.get(pickerKey) || 'all';
-      const catDef = (PICKER_FILTERS[kind] || []).find((c) => c.key === activeCat);
-      const sel = getSelected();
-
-      currentList = options.filter((f) => {
-        const zh = rawZhLabel(f);
-        if (catDef && catDef.key !== 'all' && !catDef.fn(f, zh)) return false;
-        if (!q) return true;
-        return f.toLowerCase().includes(q) || zh.toLowerCase().includes(q);
-      });
-      countEl.textContent = currentList.length === options.length
-        ? `${options.length} 项`
-        : `${currentList.length}/${options.length} 项`;
-      renderedCount = 0;
-
-      if (!currentList.length) {
-        grid.innerHTML = '<div class="asset-empty">当前筛选下无匹配素材</div>';
-        return;
-      }
-
-      const selIdx = sel ? currentList.indexOf(sel) : -1;
-      const savedScroll = preserveScroll ? (pickerScrollMap.get(pickerKey) || 0) : 0;
-      const estimatedRowsNeeded = Math.ceil(savedScroll / 80) * 3 + BATCH;
-      const initialCount = Math.max(BATCH, selIdx + 24, estimatedRowsNeeded);
-
-      grid.innerHTML = '';
-      appendMore(initialCount);
-      if (preserveScroll && savedScroll > 0) {
-        grid.scrollTop = savedScroll;
-      }
-    };
-
-    const locateSelected = (scrollPanel = false) => {
-      expandIfCollapsed();
-      const sel = getSelected();
-      if (sel && currentList.indexOf(sel) === -1) {
-        input.value = '';
-        pickerSearchMap.set(pickerKey, '');
-        pickerFilterMap.set(pickerKey, 'all');
-        filterChips.forEach((ch) => ch.classList.toggle('active', ch.dataset.filterKey === 'all'));
-        rebuild(false);
-      }
-      const selIdx = sel ? currentList.indexOf(sel) : -1;
-      if (selIdx >= renderedCount) {
-        appendMore(selIdx + 32);
-      }
-      requestAnimationFrame(() => {
-        const selNode = grid.querySelector('.asset-option.selected');
-        if (selNode) {
-          const gridRect = grid.getBoundingClientRect();
-          const nodeRect = selNode.getBoundingClientRect();
-          const targetGridTop = grid.scrollTop + (nodeRect.top - gridRect.top) - (grid.clientHeight - nodeRect.height) / 2;
-          grid.scrollTop = Math.max(0, targetGridTop);
-          pickerScrollMap.set(pickerKey, grid.scrollTop);
-        }
-        if (scrollPanel && panelScrollEl) {
-          const panelRect = panelScrollEl.getBoundingClientRect();
-          const boxRect = box.getBoundingClientRect();
-          const targetPanelTop = panelScrollEl.scrollTop + (boxRect.top - panelRect.top) - 10;
-          panelScrollEl.scrollTo({ top: Math.max(0, targetPanelTop), behavior: 'smooth' });
-          box.classList.remove('flash-focus');
-          void box.offsetWidth;
-          box.classList.add('flash-focus');
-        }
-      });
-    };
-
-    if (locateBtn) {
-      locateBtn.addEventListener('click', () => locateSelected(false));
+      more.hidden = end >= currentList.length;
     }
 
-    filterChips.forEach((chip) => {
-      chip.addEventListener('click', () => {
-        const key = chip.dataset.filterKey || 'all';
-        pickerFilterMap.set(pickerKey, key);
-        filterChips.forEach((c) => c.classList.toggle('active', c.dataset.filterKey === key));
-        pickerScrollMap.set(pickerKey, 0);
-        rebuild(false);
+    function rebuild() {
+      ready = false;
+      if (box.hidden) return;
+      const options = typeof getOptions === 'function' ? getOptions() : getOptions;
+      const query = input.value.trim().toLowerCase();
+      const category = (PICKER_FILTERS[kind] || []).find((filter) => filter.key === pickerFilterMap.get(pickerKey));
+      currentList = options.filter((file) => {
+        const name = rawZhLabel(file);
+        return (!category || category.fn(file, name)) && (!query || file.toLowerCase().includes(query) || name.toLowerCase().includes(query));
       });
-    });
+      countEl.textContent = currentList.length === options.length ? `${options.length} 项` : `${currentList.length}/${options.length} 项`;
+      renderedCount = 0;
+      grid.innerHTML = currentList.length ? '' : '<div class="asset-empty">当前筛选下无匹配素材</div>';
+      appendMore(batch);
+      syncSelected();
+      ready = true;
+    }
 
+    const setCategory = (key) => {
+      pickerFilterMap.set(pickerKey, key);
+      filterChips.forEach((chip) => chip.classList.toggle('active', chip.dataset.filterKey === key));
+    };
+    filterChips.forEach((chip) => chip.addEventListener('click', () => {
+      setCategory(chip.dataset.filterKey);
+      rebuild();
+    }));
     input.addEventListener('input', () => {
-      pickerScrollMap.set(pickerKey, 0);
-      rebuild(false);
+      pickerSearchMap.set(pickerKey, input.value);
+      rebuild();
     });
-
-    rebuild(true);
-
+    grid.addEventListener('click', (event) => {
+      const button = event.target.closest('button[data-file]');
+      if (!button || button.dataset.file === getSelected()) return;
+      onPick(button.dataset.file);
+      syncSelected();
+    });
+    more.addEventListener('click', () => appendMore(renderedCount + batch));
+    box.querySelector('.picker-locate-btn').addEventListener('click', () => {
+      const selected = getSelected();
+      if (selected && !currentList.includes(selected)) {
+        input.value = '';
+        pickerSearchMap.delete(pickerKey);
+        setCategory('all');
+        rebuild();
+      }
+      const index = currentList.indexOf(selected);
+      if (index >= renderedCount) appendMore(index + 1);
+      grid.querySelector('.selected')?.scrollIntoView({ block: 'center', inline: 'nearest' });
+    });
+    box.querySelector('[data-lock]')?.addEventListener('click', () => {
+      const locks = currentLocks();
+      locks[kind] = !locks[kind];
+      syncRandomControls();
+      persist();
+    });
     return {
+      activate() { if (!ready) rebuild(); },
       rebuild,
-      locateSelected,
-      setFolderAndTitle(newFolder, newTitle) {
-        if (newFolder) box.dataset.folder = newFolder;
-        if (newTitle && titleEl) titleEl.textContent = newTitle;
-      },
-      syncSelected() {
-        const sel = getSelected();
-        grid.querySelectorAll('.asset-option').forEach((node) => {
-          node.classList.toggle('selected', node.dataset.file === sel);
-        });
+      setFolderAndTitle(folder, title) {
+        box.dataset.folder = folder;
+        titleEl.textContent = title;
       },
     };
   }
@@ -1092,10 +1254,9 @@
   function renderFavoritesDrawer() {
     const drawer = el('favoritesDrawer');
     if (el('favCountBadge')) el('favCountBadge').textContent = String(favorites.length);
-    if (el('favDrawerBtn')) el('favDrawerBtn').classList.toggle('active', favDrawerOpen);
     if (!drawer) return;
-    drawer.hidden = !favDrawerOpen;
-    if (!favDrawerOpen) return;
+    drawer.hidden = editorViews[state.mode].tab !== 'favorites';
+    if (drawer.hidden) return;
 
     const targetLabel = state.mode === 'squad'
       ? `载入至队员0${state.squad.selectedSlot + 1}`
@@ -1232,8 +1393,8 @@
         </div>
       </div>
       <label class="range-field">
-        <span>卡片连排紧凑间距 <output id="squadGapVal">${sq.cardGap}px</output></span>
-        <input id="squadGapRange" type="range" min="-52" max="16" step="1" value="${sq.cardGap}" title="双击恢复实机标准紧凑间距 -38px">
+        <span>卡片间距 <output id="squadGapVal">${sq.cardGap}px</output></span>
+        <input id="squadGapRange" type="range" min="${SQUAD_GAP_MIN}" max="${SQUAD_GAP_MAX}" step="1" value="${sq.cardGap}" title="双击恢复默认间距">
       </label>
       <div class="squad-quick-actions">
         <button type="button" class="mini-reset-btn" id="copyFromSoloBtn" title="把「单人铭牌」模式当前配好的整张卡复制到本号位">📥 导入单人铭牌至本槽</button>
@@ -1244,6 +1405,7 @@
     box.querySelectorAll('[data-sq-tab]').forEach((b) => {
       b.addEventListener('click', () => {
         sq.selectedSlot = Number(b.dataset.sqTab);
+        showSquadSelection = true;
         renderFavoritesDrawer();
         renderSquadHead();
         renderRoleEditor();
@@ -1272,14 +1434,14 @@
       renderPreview();
     });
     el('squadGapRange')?.addEventListener('input', (e) => {
-      sq.cardGap = num(e.target.value, -38, -52, 16);
+      sq.cardGap = num(e.target.value, SQUAD_GAP_DEFAULT, SQUAD_GAP_MIN, SQUAD_GAP_MAX);
       el('squadGapVal').textContent = `${sq.cardGap}px`;
       renderPreview();
     });
     el('squadGapRange')?.addEventListener('dblclick', () => {
-      sq.cardGap = -38;
-      el('squadGapRange').value = -38;
-      el('squadGapVal').textContent = '-38px';
+      sq.cardGap = SQUAD_GAP_DEFAULT;
+      el('squadGapRange').value = sq.cardGap;
+      el('squadGapVal').textContent = `${sq.cardGap}px`;
       renderPreview();
     });
     el('copyFromSoloBtn')?.addEventListener('click', () => {
@@ -1312,7 +1474,7 @@
     const curCore = resolveCoreTraitInfo(r);
 
     box.innerHTML = `<div class="editor-card">
-      <div class="field-inline">
+      <div class="field-inline" data-editor-group="text">
         <div class="field">
           <label for="rolePlayerName">玩家昵称（自定义文本）</label>
           <input id="rolePlayerName" type="text" maxlength="28" value="${esc(r.playerName)}">
@@ -1330,10 +1492,9 @@
         </div>
       </div>
 
-      ${fontSelectHtml('roleFontSelect', 'roleCustomFont', 'roleFontBar', r.fontKey || 'default', r.customFont, '铭牌文字字体（同步应用至预览与高清导出）')}
+      <div data-editor-group="text">${fontSelectHtml('roleFontSelect', 'roleCustomFont', 'roleFontBar', r.fontKey || 'default', r.customFont, '铭牌文字字体（同步应用至预览与高清导出）')}</div>
 
-      <details class="position-details" id="rolePosDetails"${rolePosOpen ? ' open' : ''}>
-        <summary>文字字号、立绘与头像微调（默认已校准，可选展开）</summary>
+      <section class="position-details" data-editor-group="adjust">
         <div class="mini-reset-bar">
           <button type="button" class="mini-reset-btn" id="resetRoleArt">↺ 复位立绘</button>
           <button type="button" class="mini-reset-btn" id="resetRoleText">↺ 复位文字</button>
@@ -1349,15 +1510,15 @@
 
           <label class="range-field"><span><em id="artModeLblX" style="font-style:normal">${r.variant === 'full' ? '全身' : '半身'}立绘偏移 X</em><output id="artXVal">${fmtSigned(tf.x)}</output></span><input id="artX" type="range" min="-45" max="45" step="0.5" value="${tf.x}"></label>
           <label class="range-field"><span><em id="artModeLblY" style="font-style:normal">${r.variant === 'full' ? '全身' : '半身'}立绘偏移 Y</em><output id="artYVal">${fmtSigned(tf.y)}</output></span><input id="artY" type="range" min="-45" max="45" step="0.5" value="${tf.y}"></label>
-          <label class="range-field range-full"><span><em id="artModeLblS" style="font-style:normal">${r.variant === 'full' ? '全身' : '半身'}立绘缩放</em><output id="artScaleVal">${tf.scale}%</output></span><input id="artScale" type="range" min="40" max="160" step="1" value="${tf.scale}"></label>
+          <label class="range-field range-full"><span><em id="artModeLblS" style="font-style:normal">${r.variant === 'full' ? '全身' : '半身'}立绘缩放</em><output id="artScaleVal">${tf.scale}%</output></span><input id="artScale" type="range" min="40" max="${maxArtScale(r)}" step="1" value="${tf.scale}"></label>
 
           <label class="range-field"><span>头像水平偏移 X <output id="roleAvXVal">${fmtSigned(r.avatarOffsetX)}</output></span><input id="roleAvX" type="range" min="-15" max="35" step="0.5" value="${r.avatarOffsetX}"></label>
           <label class="range-field"><span>头像垂直偏移 Y <output id="roleAvYVal">${fmtSigned(r.avatarOffsetY)}</output></span><input id="roleAvY" type="range" min="-20" max="20" step="0.5" value="${r.avatarOffsetY}"></label>
           <label class="range-field range-full"><span>头像缩放 <output id="roleAvScaleVal">${r.avatarScale}%</output></span><input id="roleAvScale" type="range" min="50" max="150" step="1" value="${r.avatarScale}"></label>
         </div>
-      </details>
+      </section>
 
-      <div class="badge-config-box">
+      <div class="badge-config-box" data-editor-group="text">
         <div class="editor-row-between">
           <label class="switch-label">
             <input id="roleShowBadges" type="checkbox" ${r.showBadges ? 'checked' : ''}>
@@ -1393,54 +1554,20 @@
         </div>
       </div>
 
-      <div class="loadout-overview" id="roleOverviewBar" aria-label="当前已选装扮速览（点击定位）">
-        <button type="button" class="overview-chip" data-jump-kind="character" title="点击跳转并居中定位到当前选中的实验体">
-          <img id="ovCharImg" src="${assetPath(FOLDERS.characterPortraits, r.character)}" alt="">
-          <span class="overview-chip-meta">
-            <span class="overview-chip-tag">实验体 · 皮肤</span>
-            <span class="overview-chip-name" id="ovSkinText"></span>
-          </span>
-        </button>
-        <button type="button" class="overview-chip" data-jump-kind="border" title="点击跳转并居中定位到当前铭牌边框">
-          <img id="ovBorderImg" class="is-contain" src="${assetPath(FOLDERS.borders, r.border)}" alt="">
-          <span class="overview-chip-meta">
-            <span class="overview-chip-tag">铭牌边框</span>
-            <span class="overview-chip-name" id="ovBorderText"></span>
-          </span>
-        </button>
-        <button type="button" class="overview-chip" data-jump-kind="roleBackground" title="点击跳转并居中定位到当前人物背景板">
-          <img id="ovBgImg" class="is-contain" src="${assetPath(FOLDERS.characterBackgrounds, r.background)}" alt="">
-          <span class="overview-chip-meta">
-            <span class="overview-chip-tag">人物背景板</span>
-            <span class="overview-chip-name" id="ovBgText"></span>
-          </span>
-        </button>
-        <button type="button" class="overview-chip" data-jump-kind="avatar" title="点击跳转并居中定位到当前左下玩家头像">
-          <img id="ovAvImg" src="${assetPath(FOLDERS.avatars, r.avatar)}" alt="">
-          <span class="overview-chip-meta">
-            <span class="overview-chip-tag">左下玩家头像</span>
-            <span class="overview-chip-name" id="ovAvText"></span>
-          </span>
-        </button>
-      </div>
+      <nav class="material-tabs" aria-label="素材分类"></nav>
+      ${pickerHtml('当前实验体', '实验体中文/英文名', 'character', FOLDERS.characterPortraits)}
 
-      ${pickerHtml('1. 选择实验体', '实验体中文/英文名', 'character', FOLDERS.characterPortraits)}
-
-      <div class="field">
-        <span class="field-label">2. 切换半身 / 全身皮肤（各自记住缩放与偏移）</span>
+      <div class="field skin-variant-field" data-editor-group="materials">
         <div class="skin-toggle">
           <button type="button" data-variant="half" class="${r.variant === 'half' ? 'active' : ''}">半身立绘</button>
           <button type="button" data-variant="full" class="${r.variant === 'full' ? 'active' : ''}">全身立绘</button>
         </div>
       </div>
-      ${pickerHtml(`${characterDisplayName(r.characterKey)} 皮肤列表`, '皮肤中文名/编号', 'skin', r.variant === 'full' ? FOLDERS.fullSkins : FOLDERS.halfSkins)}
-      ${pickerHtml('3. 铭牌边框', '边框中文名/编号', 'border', FOLDERS.borders)}
-      ${pickerHtml('4. 人物背景板', '背景中文名/编号', 'roleBackground', FOLDERS.characterBackgrounds)}
-      ${pickerHtml('5. 左下角玩家头像', '头像中文名/编号', 'avatar', FOLDERS.avatars)}
+      ${pickerHtml(`${characterDisplayName(r.characterKey)} 当前皮肤`, '皮肤中文名/编号', 'skin', r.variant === 'full' ? FOLDERS.fullSkins : FOLDERS.halfSkins)}
+      ${pickerHtml('当前边框', '边框中文名/编号', 'border', FOLDERS.borders)}
+      ${pickerHtml('当前背景', '背景中文名/编号', 'roleBackground', FOLDERS.characterBackgrounds)}
+      ${pickerHtml('当前头像', '头像中文名/编号', 'avatar', FOLDERS.avatars)}
     </div>`;
-
-    const posDetails = el('rolePosDetails');
-    if (posDetails) posDetails.addEventListener('toggle', () => { rolePosOpen = posDetails.open; });
 
     const syncSwatchDots = () => {
       const cur = (r.skinColor || '#78d9ff').toLowerCase();
@@ -1448,20 +1575,6 @@
         d.classList.toggle('active', d.dataset.swatch === cur);
       });
     };
-
-    const syncRoleOverview = () => {
-      const charZh = characterDisplayName(r.characterKey) || '实验体';
-      const skinShort = isDefaultSkinFile(r.skin) ? '原皮' : cleanDisplayLabel(r.skin, 'skin');
-      if (el('ovCharImg')) el('ovCharImg').src = assetPath(FOLDERS.characterPortraits, r.character);
-      if (el('ovSkinText')) el('ovSkinText').textContent = `${charZh} · ${skinShort}`;
-      if (el('ovBorderImg')) el('ovBorderImg').src = assetPath(FOLDERS.borders, r.border);
-      if (el('ovBorderText')) el('ovBorderText').textContent = cleanDisplayLabel(r.border, 'border') || '未选';
-      if (el('ovBgImg')) el('ovBgImg').src = assetPath(FOLDERS.characterBackgrounds, r.background);
-      if (el('ovBgText')) el('ovBgText').textContent = cleanDisplayLabel(r.background, 'roleBackground') || '未选';
-      if (el('ovAvImg')) el('ovAvImg').src = assetPath(FOLDERS.avatars, r.avatar);
-      if (el('ovAvText')) el('ovAvText').textContent = cleanDisplayLabel(r.avatar, 'avatar') || '未选';
-    };
-    syncRoleOverview();
 
     el('rolePlayerName').addEventListener('input', (e) => { r.playerName = e.target.value; renderPreview(); });
     el('roleSkinLabel').addEventListener('input', (e) => { r.skinLabel = e.target.value; renderPreview(); });
@@ -1513,6 +1626,7 @@
       el('textOffY').value = r.textOffsetY; el('textOffYVal').textContent = fmtSigned(r.textOffsetY);
       el('artX').value = curTf.x; el('artXVal').textContent = fmtSigned(curTf.x);
       el('artY').value = curTf.y; el('artYVal').textContent = fmtSigned(curTf.y);
+      el('artScale').max = maxArtScale(r);
       el('artScale').value = curTf.scale; el('artScaleVal').textContent = `${curTf.scale}%`;
       el('roleAvX').value = r.avatarOffsetX; el('roleAvXVal').textContent = fmtSigned(r.avatarOffsetX);
       el('roleAvY').value = r.avatarOffsetY; el('roleAvYVal').textContent = fmtSigned(r.avatarOffsetY);
@@ -1542,12 +1656,12 @@
     bindRoleProp('roleAvY', 'roleAvYVal', 'avatarOffsetY', -20, 20, (v) => fmtSigned(v));
     bindRoleProp('roleAvScale', 'roleAvScaleVal', 'avatarScale', 50, 150, (v) => `${v}%`);
 
-    const bindArtTf = (id, outId, key, min, max, fmt) => {
+    const bindArtTf = (id, outId, key, fmt) => {
       const inp = el(id); const out = el(outId);
       inp.title = '双击恢复该项默认值';
       inp.addEventListener('input', () => {
         const curTf = currentArtTransform();
-        curTf[key] = num(inp.value, curTf[key], min, max);
+        curTf[key] = num(inp.value, curTf[key], inp.min, inp.max);
         out.textContent = fmt(curTf[key]);
         renderPreview();
       });
@@ -1560,9 +1674,9 @@
         renderPreview();
       });
     };
-    bindArtTf('artX', 'artXVal', 'x', -45, 45, (v) => fmtSigned(v));
-    bindArtTf('artY', 'artYVal', 'y', -45, 45, (v) => fmtSigned(v));
-    bindArtTf('artScale', 'artScaleVal', 'scale', 40, 160, (v) => `${v}%`);
+    bindArtTf('artX', 'artXVal', 'x', (v) => fmtSigned(v));
+    bindArtTf('artY', 'artYVal', 'y', (v) => fmtSigned(v));
+    bindArtTf('artScale', 'artScaleVal', 'scale', (v) => `${v}%`);
 
     el('resetRoleArt').addEventListener('click', () => {
       const defTf = r.variant === 'full' ? ROLE_DEFAULTS.fullTransform : ROLE_DEFAULTS.halfTransform;
@@ -1613,7 +1727,6 @@
         r[r.variant === 'full' ? 'fullSkin' : 'halfSkin'] = file;
         r.skinLabel = displaySkinTitle(r.characterKey, file, r.variant);
         el('roleSkinLabel').value = r.skinLabel;
-        syncRoleOverview();
         renderPreview();
       }
     );
@@ -1632,13 +1745,11 @@
           el('roleSkinLabel').value = r.skinLabel;
         }
         syncSliderInputs();
-        syncRoleOverview();
         if (skinPickerCtrl) {
           skinPickerCtrl.setFolderAndTitle(
             r.variant === 'full' ? FOLDERS.fullSkins : FOLDERS.halfSkins,
-            `${characterDisplayName(r.characterKey)} 皮肤列表`
+            `${characterDisplayName(r.characterKey)} 当前皮肤`
           );
-          pickerScrollMap.set(`${state.mode}:skin`, 0);
           skinPickerCtrl.rebuild(false);
         }
         renderPreview();
@@ -1657,16 +1768,14 @@
       if (el('roleWeaponSelect')) {
         el('roleWeaponSelect').innerHTML = weaponOptionsHtml(r.characterKey, r.weaponKey);
       }
-      syncRoleOverview();
       if (state.mode === 'squad') {
         renderSquadHead();
       }
       if (skinPickerCtrl) {
         skinPickerCtrl.setFolderAndTitle(
           r.variant === 'full' ? FOLDERS.fullSkins : FOLDERS.halfSkins,
-          `${characterDisplayName(r.characterKey)} 皮肤列表`
+          `${characterDisplayName(r.characterKey)} 当前皮肤`
         );
-        pickerScrollMap.set(`${state.mode}:skin`, 0);
         skinPickerCtrl.rebuild(false);
       }
       renderPreview();
@@ -1674,17 +1783,14 @@
 
     const borderPickerCtrl = mountPicker(box, 'border', ASSET.borders, () => r.border, (file) => {
       r.border = file;
-      syncRoleOverview();
       renderPreview();
     });
     const bgPickerCtrl = mountPicker(box, 'roleBackground', ASSET.characterBackgrounds, () => r.background, (file) => {
       r.background = file;
-      syncRoleOverview();
       renderPreview();
     });
     const avPickerCtrl = mountPicker(box, 'avatar', ASSET.avatars, () => r.avatar, (file) => {
       r.avatar = file;
-      syncRoleOverview();
       renderPreview();
     });
 
@@ -1695,12 +1801,7 @@
       roleBackground: bgPickerCtrl,
       avatar: avPickerCtrl,
     };
-    box.querySelectorAll('[data-jump-kind]').forEach((chip) => {
-      chip.addEventListener('click', () => {
-        const target = ctrlMap[chip.dataset.jumpKind];
-        if (target?.locateSelected) target.locateSelected(true);
-      });
-    });
+    mountEditorTabs(box, ctrlMap);
 
     if (panelScrollEl && prevPanelScroll > 0) {
       panelScrollEl.scrollTop = prevPanelScroll;
@@ -1729,11 +1830,11 @@
     const minW = num(slot.nameMinWidth, TEAM_SLOT_DEFAULTS.nameMinWidth, 18, 75);
     const box = el('teamEditor');
     box.innerHTML = `<div class="editor-card">
-      <div class="editor-row-between">
+      <div class="editor-row-between" data-editor-group="text">
         <label class="switch-label"><input id="teamSlotEnabled" type="checkbox" ${slot.enabled ? 'checked' : ''}> 启用该队友槽位</label>
         <label class="switch-label"><input id="teamShowClosed" type="checkbox" ${state.showClosedTeamSlots ? 'checked' : ''}> 显示未启用空槽</label>
       </div>
-      <div class="field-inline">
+      <div class="field-inline" data-editor-group="text">
         <div class="field"><label for="teamName">玩家昵称</label><input id="teamName" type="text" maxlength="24" value="${esc(slot.name)}"></div>
         <div class="field">
           <label for="teamStatus">左上角状态字</label>
@@ -1745,18 +1846,17 @@
         </div>
       </div>
 
-      ${fontSelectHtml('teamFontSelect', 'teamCustomFont', 'teamFontBar', state.teamFontKey || 'default', state.teamCustomFont, '全队名字牌字体（统一应用至全队与导出图）')}
+      <div data-editor-group="text">${fontSelectHtml('teamFontSelect', 'teamCustomFont', 'teamFontBar', state.teamFontKey || 'default', state.teamCustomFont, '全队名字牌字体（统一应用至全队与导出图）')}</div>
 
-      <div class="inline-size-sync">
+      <div class="inline-size-sync" data-editor-group="adjust">
         <label class="range-field">
           <span>当前槽位名字字号 <output id="tQuickFsVal">${slot.nameFontSize}px</output></span>
-          <input id="tQuickFs" type="range" min="10" max="24" step="0.5" value="${slot.nameFontSize}" title="双击恢复默认 14px">
+          <input id="tQuickFs" type="range" min="10" max="24" step="0.5" value="${slot.nameFontSize}" title="双击恢复默认 ${TEAM_SLOT_DEFAULTS.nameFontSize}px">
         </label>
         <button type="button" class="sync-pill-btn" id="syncTeamFontSizeAll" title="将当前号位的名字字号一键同步应用到全部 4 个队友槽位">⇄ 同步字号到全队</button>
       </div>
 
-      <details class="position-details" id="teamPosDetails"${teamPosOpen ? ' open' : ''}>
-        <summary>名字字号/底框宽透 &amp; 头像位置微调（默认已对称校准，可选展开）</summary>
+      <section class="position-details" data-editor-group="adjust">
         <div class="mini-reset-bar">
           <button type="button" class="mini-reset-btn" id="resetTeamSlotPos">↺ 复位本槽坐标</button>
           <button type="button" class="mini-reset-btn" id="syncTeamPosAll">⇄ 同步本槽坐标到全队</button>
@@ -1773,13 +1873,11 @@
           <label class="range-field"><span>头像垂直偏移 Y <output id="tAvYVal">${fmtSigned(slot.avatarOffsetY)}</output></span><input id="tAvY" type="range" min="-25" max="25" step="0.2" value="${slot.avatarOffsetY}"></label>
           <label class="range-field range-full"><span>头像缩放 <output id="tAvSVal">${slot.avatarScale}%</output></span><input id="tAvS" type="range" min="50" max="150" step="1" value="${slot.avatarScale}"></label>
         </div>
-      </details>
+      </section>
+      <nav class="material-tabs" aria-label="素材分类"></nav>
       ${pickerHtml('队伍格背景', '队伍背景中文名/编号', 'background', FOLDERS.teamBackgrounds)}
       ${pickerHtml('玩家头像', '头像中文名/编号', 'avatar', FOLDERS.avatars)}
     </div>`;
-
-    const posDetails = el('teamPosDetails');
-    if (posDetails) posDetails.addEventListener('toggle', () => { teamPosOpen = posDetails.open; });
 
     el('teamSlotEnabled').addEventListener('change', (e) => {
       slot.enabled = e.target.checked;
@@ -1882,8 +1980,10 @@
       showToast('已将当前号位的头像与名字牌尺寸/坐标同步到全队');
     });
 
-    mountPicker(box, 'background', ASSET.teamBackgrounds, () => slot.background, (f) => { slot.background = f; renderPreview(); });
-    mountPicker(box, 'avatar', ASSET.avatars, () => slot.avatar, (f) => { slot.avatar = f; renderPreview(); });
+    mountEditorTabs(box, {
+      background: mountPicker(box, 'background', ASSET.teamBackgrounds, () => slot.background, (f) => { slot.background = f; renderPreview(); }),
+      avatar: mountPicker(box, 'avatar', ASSET.avatars, () => slot.avatar, (f) => { slot.avatar = f; renderPreview(); }),
+    });
 
     if (panelScrollEl && prevPanelScroll > 0) {
       panelScrollEl.scrollTop = prevPanelScroll;
@@ -1897,7 +1997,9 @@
   let currentStageScale = 1;
   let currentStageNatW = 306;
   let currentStageNatH = 560;
-  let currentStageMaxScale = 1.08;
+  let currentStageMaxScale = 0.88;
+  let artEditing = false;
+  let showSquadSelection = false;
   let dragCtx = null;
   let pinchCtx = null;
 
@@ -1949,41 +2051,81 @@
     return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
   }
 
-  function selectSquadSlotInPlace(squadIdx) {
-    if (squadIdx === null || squadIdx === undefined || state.mode !== 'squad') return;
-    if (state.squad.selectedSlot === squadIdx) return;
-    state.squad.selectedSlot = squadIdx;
+  function syncSquadSelection() {
     document.querySelectorAll('#previewGrid [data-squad-idx]').forEach((node) => {
-      node.classList.toggle('is-squad-selected', Number(node.dataset.squadIdx) === squadIdx);
+      node.classList.toggle('is-squad-selected',
+        showSquadSelection && Number(node.dataset.squadIdx) === state.squad.selectedSlot);
     });
+  }
+
+  el('previewStage').addEventListener('click', (event) => {
+    if (state.mode === 'squad' && !event.target.closest('[data-squad-idx]')) {
+      showSquadSelection = false;
+      syncSquadSelection();
+    }
+  });
+
+  function selectSquadSlotInPlace(squadIdx) {
+    if (squadIdx === null || state.mode !== 'squad') return;
+    const changed = state.squad.selectedSlot !== squadIdx;
+    state.squad.selectedSlot = squadIdx;
+    showSquadSelection = true;
+    syncSquadSelection();
+    if (!changed) return;
     renderFavoritesDrawer();
     renderSquadHead();
     renderRoleEditor();
     persist();
   }
 
+  function syncArtEditButton() {
+    const button = el('artEditButton');
+    button.hidden = state.mode === 'team';
+    button.setAttribute('aria-pressed', String(artEditing));
+    button.title = artEditing ? '退出立绘编辑（Esc）' : '编辑立绘（拖动、滚轮或双指缩放）';
+    button.setAttribute('aria-label', button.title);
+    el('previewGrid').classList.toggle('is-art-editing', artEditing);
+  }
+
+  function setArtEditing(enabled) {
+    if (!enabled) {
+      cancelArtGesture();
+      finishEditGroup();
+    }
+    artEditing = enabled;
+    syncArtEditButton();
+  }
+
+  el('artEditButton').addEventListener('click', () => setArtEditing(!artEditing));
+
   function bindRoleCanvasGesture(cardEl, roleObj, squadIdx = null) {
     if (!cardEl || !roleObj) return;
+    cardEl.addEventListener('dragstart', (e) => e.preventDefault());
+    cardEl.addEventListener('click', () => selectSquadSlotInPlace(squadIdx));
     cardEl.addEventListener('mousedown', (e) => {
-      if (e.button !== 0) return;
+      if (!artEditing || e.button !== 0) return;
       e.preventDefault();
       selectSquadSlotInPlace(squadIdx);
+      groupEdit(cardEl);
       const tf = currentArtTransform(roleObj);
       dragCtx = { startX: e.clientX, startY: e.clientY, origX: tf.x, origY: tf.y, cardEl, roleObj };
     });
     cardEl.addEventListener('wheel', (e) => {
+      if (!artEditing) return;
       e.preventDefault();
       selectSquadSlotInPlace(squadIdx);
+      groupEdit(cardEl.id || roleObj, 250);
       const tf = currentArtTransform(roleObj);
       const delta = e.deltaY < 0 ? 3 : -3;
-      tf.scale = clamp(tf.scale + delta, 40, 160);
+      tf.scale = clamp(tf.scale + delta, 40, maxArtScale(roleObj));
       syncArtSlidersDom(tf);
       updateRoleArtInPlace(cardEl, roleObj);
     }, { passive: false });
 
     cardEl.addEventListener('touchstart', (e) => {
-      if (state.mode !== 'role' && state.mode !== 'squad') return;
+      if (!artEditing) return;
       selectSquadSlotInPlace(squadIdx);
+      groupEdit(cardEl);
       if (e.touches.length === 1) {
         const t = e.touches[0];
         const tf = currentArtTransform(roleObj);
@@ -2003,12 +2145,12 @@
     }, { passive: false });
 
     cardEl.addEventListener('touchmove', (e) => {
-      if (state.mode !== 'role' && state.mode !== 'squad') return;
+      if (!artEditing) return;
       if (e.touches.length >= 2 && pinchCtx) {
         e.preventDefault();
         const dist = Math.max(20, touchDist(e.touches[0], e.touches[1]));
         const tf = currentArtTransform(pinchCtx.roleObj);
-        tf.scale = Math.round(clamp(pinchCtx.origScale * (dist / pinchCtx.startDist), 40, 160));
+        tf.scale = Math.round(clamp(pinchCtx.origScale * (dist / pinchCtx.startDist), 40, maxArtScale(pinchCtx.roleObj)));
         syncArtSlidersDom(tf);
         updateRoleArtInPlace(pinchCtx.cardEl, pinchCtx.roleObj);
       } else if (e.touches.length === 1 && dragCtx) {
@@ -2029,6 +2171,7 @@
       if (!e.touches || e.touches.length === 0) {
         dragCtx = null;
         pinchCtx = null;
+        finishEditGroup();
       } else if (e.touches.length === 1) {
         const t = e.touches[0];
         const tf = currentArtTransform(roleObj);
@@ -2037,7 +2180,7 @@
       }
     };
     cardEl.addEventListener('touchend', endTouch);
-    cardEl.addEventListener('touchcancel', endTouch);
+    cardEl.addEventListener('touchcancel', cancelArtGesture);
   }
 
   window.addEventListener('mousemove', (e) => {
@@ -2051,10 +2194,21 @@
     syncArtSlidersDom(tf);
     updateRoleArtInPlace(dragCtx.cardEl, dragCtx.roleObj);
   });
-  window.addEventListener('mouseup', () => { dragCtx = null; });
+  window.addEventListener('mouseup', () => {
+    if (!dragCtx) return;
+    dragCtx = null;
+    finishEditGroup();
+  });
+  function cancelArtGesture() {
+    if (!dragCtx && !pinchCtx) return;
+    dragCtx = null;
+    pinchCtx = null;
+    finishEditGroup(true);
+  }
+  window.addEventListener('blur', cancelArtGesture);
 
   function renderRoleCardArticleHtml(r, opts = {}) {
-    const { idAttr = '', extraClass = '', extraAttrs = '', extraStyle = '' } = opts;
+    const { idAttr = '', extraClass = '', extraAttrs = '' } = opts;
     const m = computeRoleMetrics(r);
     const roleFont = resolveFontFamily(r.fontKey, r.customFont);
     const skinFolder = r.variant === 'full' ? FOLDERS.fullSkins : FOLDERS.halfSkins;
@@ -2082,7 +2236,7 @@
       ? `<span class="role-badge-trait is-real-icon" title="${esc(sInfo.name)}"><img src="${assetPath(FOLDERS.traits, sInfo.file)}" alt="${esc(sInfo.name)}"></span>`
       : `<span class="role-badge-trait ${esc(r.subTrait || 'chaos')}"></span>`;
 
-    return `<article class="role-plate-card${extraClass ? ` ${extraClass}` : ''}"${idAttr ? ` id="${idAttr}"` : ''}${extraStyle ? ` style="${extraStyle}"` : ''}${extraAttrs ? ` ${extraAttrs}` : ''}>
+    return `<article class="role-plate-card${extraClass ? ` ${extraClass}` : ''}"${idAttr ? ` id="${idAttr}"` : ''}${extraAttrs ? ` ${extraAttrs}` : ''}>
       <div class="role-plate-inner${r.background ? '' : ' no-bg'}">
         ${r.background ? `<img class="role-bg-img" style="${bgFitStyle}" src="${assetPath(FOLDERS.characterBackgrounds, r.background)}" alt="">` : ''}
         ${r.skin ? `<div class="role-skin-clip"><img class="role-skin-img" style="left:${m.artX.toFixed(2)}%;top:${m.artY.toFixed(2)}%;width:${m.artWidth.toFixed(2)}%" src="${assetPath(skinFolder, r.skin)}" alt=""></div>` : ''}
@@ -2103,12 +2257,13 @@
     const grid = el('previewGrid');
     const modeClass = state.mode === 'role' ? 'is-role-mode' : state.mode === 'squad' ? 'is-squad-mode' : 'is-team-mode';
     grid.className = `preview-grid ${modeClass}`;
+    syncArtEditButton();
 
     if (state.mode === 'role') {
       const r = state.role;
       currentStageNatW = 306;
       currentStageNatH = 560;
-      currentStageMaxScale = 1.08;
+      currentStageMaxScale = 0.88;
       currentStageScale = computeStageFit(currentStageNatW, currentStageNatH, currentStageMaxScale);
 
       grid.innerHTML = `<div class="preview-scale-box" style="width:${(306 * currentStageScale).toFixed(1)}px;height:${(560 * currentStageScale).toFixed(1)}px">
@@ -2119,9 +2274,7 @@
 
       bindRoleCanvasGesture(el('rolePlateCard'), r, null);
       el('previewEyebrow').textContent = '单人角色加载界面';
-      el('previewTitle').textContent = window.innerWidth <= 960
-        ? '角色铭牌（单指拖立绘 · 双指缩放）'
-        : '角色加载铭牌（可直接拖拽/滚轮缩放立绘）';
+      el('previewTitle').textContent = '角色加载铭牌';
       el('slotSummary').textContent = r.variant === 'full' ? '全身模式' : '半身模式';
     } else if (state.mode === 'squad') {
       const sq = state.squad;
@@ -2129,23 +2282,21 @@
         .map((member, idx) => ({ member, idx }))
         .filter((it) => it.member.enabled !== false);
       const count = Math.max(1, activeEntries.length);
-      const stepX = 306 + sq.cardGap;
+      const stepX = squadCardStep(sq);
       const hasNum = Boolean(sq.squadNumber);
       const topPad = hasNum ? 52 : 0;
 
-      currentStageNatW = Math.max(306, 306 + (count - 1) * stepX);
+      currentStageNatW = ROLE_CARD_WIDTH + (count - 1) * stepX;
       currentStageNatH = 560 + topPad;
       currentStageMaxScale = 0.96;
       currentStageScale = computeStageFit(currentStageNatW, currentStageNatH, currentStageMaxScale);
 
       const cardsHtml = activeEntries
-        .map(({ member, idx }, renderIdx) => {
-          const isSel = sq.selectedSlot === idx;
-          const marginStyle = renderIdx > 0 ? `margin-left:${sq.cardGap}px;z-index:${renderIdx + 2};` : 'z-index:2;';
+        .map(({ member, idx }) => {
+          const isSel = showSquadSelection && sq.selectedSlot === idx;
           return renderRoleCardArticleHtml(member, {
             extraClass: `is-squad-member${isSel ? ' is-squad-selected' : ''}`,
-            extraAttrs: `data-squad-idx="${idx}" title="点击选中队员 0${idx + 1}（可直接拖拽立绘）"`,
-            extraStyle: marginStyle,
+            extraAttrs: `data-squad-idx="${idx}" title="点击选中队员 0${idx + 1}"`,
           });
         })
         .join('');
@@ -2154,7 +2305,7 @@
         <div class="preview-scale-inner" style="width:${currentStageNatW}px;height:${currentStageNatH}px;transform:scale(${currentStageScale.toFixed(4)})">
           <div class="squad-stage-wrap">
             ${hasNum ? `<div class="squad-num-watermark${sq.highlightMySquad ? ' is-my-squad' : ''}">${esc(sq.squadNumber)}</div>` : ''}
-            <div class="squad-cards-row">${cardsHtml}</div>
+            <div class="squad-cards-row" style="--squad-gap:${sq.cardGap}px">${cardsHtml}</div>
           </div>
         </div>
       </div>`;
@@ -2165,9 +2316,7 @@
       });
 
       el('previewEyebrow').textContent = '三人小队加载界面 · 连排预览';
-      el('previewTitle').textContent = window.innerWidth <= 960
-        ? '加载连排（点卡片切号位 · 直接拖立绘）'
-        : '三人加载界面连排（点击任意卡片切换号位 · 直接拖拽立绘）';
+      el('previewTitle').textContent = '加载连排';
       el('slotSummary').textContent = `${count} / 3 人连排`;
     } else {
       const teamFont = resolveFontFamily(state.teamFontKey, state.teamCustomFont);
@@ -2588,8 +2737,8 @@
       const SCALE = 2;
       const hasNum = Boolean(sq.squadNumber);
       const topPad = hasNum ? 52 * SCALE : 0;
-      const stepX = (306 + sq.cardGap) * SCALE;
-      canvas.width = Math.max(306 * SCALE, 306 * SCALE + (activeMembers.length - 1) * stepX);
+      const stepX = squadCardStep(sq) * SCALE;
+      canvas.width = ROLE_CARD_WIDTH * SCALE + (activeMembers.length - 1) * stepX;
       canvas.height = 560 * SCALE + topPad;
 
       if (hasNum) {
@@ -2611,15 +2760,7 @@
 
       const cardCanvases = await Promise.all(activeMembers.map((member) => renderSingleRoleCardCanvas(member, SCALE)));
       cardCanvases.forEach((cardCanvas, idx) => {
-        ctx.save();
-        if (idx > 0 && sq.cardGap < 0) {
-          ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
-          ctx.shadowBlur = 16 * SCALE;
-          ctx.shadowOffsetX = -4 * SCALE;
-          ctx.shadowOffsetY = 6 * SCALE;
-        }
         ctx.drawImage(cardCanvas, idx * stepX, topPad);
-        ctx.restore();
       });
       return canvas;
     } else {
@@ -3231,7 +3372,7 @@
 
       const sqTitle = sq.squadNumber ? `小队 #${sq.squadNumber} · ${members.length} 人加载界面铭牌连排` : `${members.length} 人加载界面铭牌连排搭配清单`;
       drawFitSingleLine(ctx, sqTitle, padX, 98, contentW * 0.68, 28, 20, 800, uiFont, pal.title);
-      drawFitSingleLine(ctx, `紧凑连排间距：${sq.cardGap}px`, W - padX, 98, contentW * 0.3, 15.5, 12.5, 600, uiFont, pal.sub, 'right');
+      drawFitSingleLine(ctx, `卡片间距：${sq.cardGap}px`, W - padX, 98, contentW * 0.3, 15.5, 12.5, 600, uiFont, pal.sub, 'right');
 
       ctx.save();
       roundRectPath(ctx, padX, 128, contentW, 560, 20);
@@ -3615,6 +3756,10 @@
 
   document.querySelectorAll('.mode-tab').forEach((b) =>
     b.addEventListener('click', () => {
+      if (state.mode !== b.dataset.mode) {
+        setArtEditing(false);
+        showSquadSelection = false;
+      }
       state.mode = b.dataset.mode;
       renderControls();
       renderPreview();
@@ -3626,7 +3771,7 @@
     localStorage.setItem(THEME_KEY, state.theme);
     syncThemeBtn();
   });
-  const pickRandom = (arr) => (arr && arr.length ? arr[Math.floor(Math.random() * arr.length)] : '');
+
 
   document.querySelectorAll('[data-stage-bg]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -3638,51 +3783,39 @@
     });
   });
 
-  if (el('favDrawerBtn')) {
-    el('favDrawerBtn').addEventListener('click', () => {
-      favDrawerOpen = !favDrawerOpen;
-      renderFavoritesDrawer();
-    });
-  }
-
-  if (el('randomRoleBtn')) {
-    el('randomRoleBtn').addEventListener('click', () => {
-      const r = activeRole();
-      const skinPool = skinsFor(r.characterKey, r.variant);
-      const nextSkin = pickRandom(skinPool) || r.skin;
-      r.skin = nextSkin;
-      r[r.variant === 'full' ? 'fullSkin' : 'halfSkin'] = nextSkin;
-      r.skinLabel = displaySkinTitle(r.characterKey, nextSkin, r.variant);
-      r.border = pickRandom(ASSET.borders) || r.border;
-      r.background = pickRandom(ASSET.characterBackgrounds) || r.background;
-      r.avatar = pickRandom(ASSET.avatars) || r.avatar;
-      if (CORE_TRAITS.length) {
-        const rndCore = pickRandom(CORE_TRAITS);
-        if (rndCore) r.coreTrait = rndCore.key;
+  function randomizeCurrent() {
+    const isTeam = state.mode === 'team';
+    const target = isTeam ? state.teamSlots[state.selectedTeamSlot] : activeRole();
+    const locks = currentLocks();
+    const pools = isTeam
+      ? { background: ASSET.teamBackgrounds, avatar: ASSET.avatars }
+      : { skin: skinsFor(target.characterKey, target.variant), border: ASSET.borders,
+          roleBackground: ASSET.characterBackgrounds, avatar: ASSET.avatars };
+    let changed = false;
+    for (const kind of randomFields()) {
+      if (locks[kind]) continue;
+      const field = kind === 'roleBackground' ? 'background' : kind;
+      const choices = pools[kind].filter((file) => file !== target[field]);
+      if (!choices.length) continue;
+      target[field] = choices[Math.floor(Math.random() * choices.length)];
+      if (kind === 'skin') {
+        target[target.variant === 'full' ? 'fullSkin' : 'halfSkin'] = target.skin;
+        target.skinLabel = displaySkinTitle(target.characterKey, target.skin, target.variant);
       }
-      if (state.mode === 'squad') renderSquadHead();
-      renderRoleEditor();
-      renderPreview();
-      showToast(`已为「${characterDisplayName(r.characterKey)}」随机搭配一套新铭牌灵感`);
-    });
+      changed = true;
+    }
+    if (!changed) return;
+    if (isTeam) target.enabled = true;
+    renderControls();
+    renderPreview();
+    showToast('已随机搭配，可撤销');
   }
-
-  if (el('randomTeamBtn')) {
-    el('randomTeamBtn').addEventListener('click', () => {
-      const slot = state.teamSlots[state.selectedTeamSlot];
-      if (!slot) return;
-      slot.enabled = true;
-      slot.background = pickRandom(ASSET.teamBackgrounds) || slot.background;
-      slot.avatar = pickRandom(ASSET.avatars) || slot.avatar;
-      renderTeamEditor();
-      renderPreview();
-      showToast(`已为号位 0${state.selectedTeamSlot + 1} 随机抽取背景与头像`);
-    });
-  }
+  el('randomRoleBtn').addEventListener('click', randomizeCurrent);
+  el('randomTeamBtn').addEventListener('click', randomizeCurrent);
 
   el('resetButton').addEventListener('click', () => {
     if (state.mode === 'role') state.role = makeRoleConfig();
-    else if (state.mode === 'squad') state.squad = makeDefaultSquad();
+    else if (state.mode === 'squad') state.squad = { ...makeDefaultSquad(), selectedSlot: state.squad.selectedSlot };
     else state.teamSlots = [makeTeamSlot(true, 0), makeTeamSlot(true, 1), makeTeamSlot(true, 2), makeTeamSlot(false, 3)];
     renderControls();
     renderPreview();
@@ -3766,8 +3899,23 @@
         el('changelogBackdrop').hidden = true;
         return;
       }
+      if (artEditing) setArtEditing(false);
     }
-    if (e.target.matches('input, select')) return;
+    if (isTextEditor(e.target)) {
+      if (e.key === 'Enter' && e.target === editGroup?.key && !e.isComposing) finishEditGroup();
+      return;
+    }
+    const key = e.key.toLowerCase();
+    if (!e.altKey && (e.ctrlKey || e.metaKey) && (key === 'z' || (key === 'y' && e.ctrlKey && !e.metaKey))) {
+      e.preventDefault();
+      traverseHistory(key === 'y' || e.shiftKey);
+      return;
+    }
+    if (e.target.matches('input, select') || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (['1', '2', '3'].includes(e.key)) {
+      setArtEditing(false);
+      showSquadSelection = false;
+    }
     if (e.key === '1') { state.mode = 'role'; renderControls(); renderPreview(); }
     if (e.key === '2') { state.mode = 'squad'; renderControls(); renderPreview(); }
     if (e.key === '3') { state.mode = 'team'; renderControls(); renderPreview(); }

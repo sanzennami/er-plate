@@ -11,39 +11,40 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Noto+Sans+SC:wght@500;700;900&family=Noto+Serif+SC:wght@600;700;900&family=Orbitron:wght@700;800&family=ZCOOL+KuaiLe&family=ZCOOL+XiaoWei&display=swap" media="print" onload="this.media='all'">
-  <link rel="stylesheet" href="styles.css?v=1.2.1">
+  <link rel="stylesheet" href="styles.css?v=1.3.2">
 </head>
 <body data-theme="light">
   <header class="topbar">
     <div class="brand-lockup">
-      <div class="brand-mark" aria-hidden="true">铭</div>
       <div class="brand-titles">
         <h1>卢米亚铭牌工坊</h1>
-        <p>永恒轮回 · 角色铭牌与大厅搭配</p>
+        <p>@白谷池千</p>
       </div>
       <button class="version-button" id="changelogButton" type="button" title="查看版本更新日志">
-        <span id="versionLabel">v1.2.1</span>
+        <span id="versionLabel">v1.3.2</span>
         <span class="version-extra">· 更新日志</span>
       </button>
     </div>
 
     <nav class="mode-tabs" aria-label="编辑模式">
       <button class="mode-tab active" data-mode="role" type="button">
-        <span class="tab-index">01</span><span>单人铭牌</span>
+        <span>单人铭牌</span>
       </button>
       <button class="mode-tab" data-mode="squad" type="button">
-        <span class="tab-index">02</span><span>加载连排</span>
+        <span>加载连排</span>
       </button>
       <button class="mode-tab" data-mode="team" type="button">
-        <span class="tab-index">03</span><span>队伍大厅</span>
+        <span>队伍大厅</span>
       </button>
     </nav>
 
     <div class="topbar-actions">
       <button class="icon-button" id="themeToggle" type="button" title="切换明暗主题" aria-label="切换明暗主题">☾</button>
-      <button class="secondary-button share-trigger-btn" id="shareButton" type="button" title="一键生成包含边框、头像、背景、皮肤名称清单的搭配分享图">✦ <span class="btn-lbl-full">生成搭配图</span><span class="btn-lbl-short">搭配图</span></button>
-      <button class="secondary-button" id="copyButton" type="button" title="复制纯铭牌高清透明 PNG 到剪贴板"><span class="btn-lbl-full">复制图片</span><span class="btn-lbl-short">复制</span></button>
-      <button class="export-button" id="exportButton" type="button"><span aria-hidden="true">↓</span> <span class="btn-lbl-full">导出高清 PNG</span><span class="btn-lbl-short">导出 PNG</span></button>
+      <button class="icon-button" id="undoButton" type="button" title="撤销（Ctrl+Z / Cmd+Z）" aria-label="撤销" disabled><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+      <button class="icon-button" id="redoButton" type="button" title="重做（Ctrl+Shift+Z / Ctrl+Y / Cmd+Shift+Z）" aria-label="重做" disabled><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5m5 5H10a6 6 0 0 0 0 12h3"/></svg></button>
+      <button class="secondary-button share-trigger-btn" id="shareButton" type="button" title="一键生成包含边框、头像、背景、皮肤名称清单的搭配分享图">生成分享图</button>
+      <button class="secondary-button" id="copyButton" type="button" title="复制纯铭牌高清透明 PNG 到剪贴板">复制图片</button>
+      <button class="export-button" id="exportButton" type="button"><span aria-hidden="true">↓</span> 导出 PNG</button>
     </div>
   </header>
 
@@ -67,6 +68,9 @@
             <span class="meta-divider"></span>
             <span id="slotSummary">半身模式</span>
           </div>
+          <button class="stage-bg-btn art-edit-button" id="artEditButton" type="button" aria-pressed="false" aria-label="编辑立绘" title="编辑立绘">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6 4 4M4 20l4.4-.9L20 7.5a2.8 2.8 0 0 0-4-4L4.5 15z"/></svg>
+          </button>
           <button class="mobile-expand-btn" id="mobilePreviewToggle" type="button">放大预览</button>
         </div>
       </div>
@@ -94,12 +98,12 @@
               <h3 id="rolePanelHeading">角色铭牌搭配</h3>
             </div>
             <div class="section-heading-actions">
-              <button class="fav-toggle-btn" id="favDrawerBtn" type="button" title="打开我的铭牌收藏夹">★ 收藏夹 <span id="favCountBadge">0</span></button>
               <button class="inspire-button" id="randomRoleBtn" type="button" title="围绕当前实验体随机搭配一套皮肤、边框、背景与头像">✦ 随机搭配</button>
               <span class="section-count" id="rolePanelModeBadge">单人</span>
             </div>
           </div>
 
+          <nav class="editor-tabs" id="roleEditorTabs" aria-label="角色编辑分类"></nav>
           <div class="favorites-drawer" id="favoritesDrawer" hidden></div>
           <div id="squadControlHead" hidden></div>
           <div id="roleEditor"></div>
@@ -118,12 +122,13 @@
             </div>
           </div>
           <div class="slot-tabs" id="teamSlotTabs"></div>
+          <nav class="editor-tabs" id="teamEditorTabs" aria-label="大厅编辑分类"></nav>
           <div id="teamEditor"></div>
         </section>
       </div>
 
       <div class="panel-bottom">
-        <button class="reset-button" id="resetButton" type="button">↺ 重置全套初始方案</button>
+        <button class="reset-button" id="resetButton" type="button">恢复初始方案</button>
         <span class="asset-count" id="assetCount">素材载入中</span>
       </div>
     </aside>
@@ -166,7 +171,7 @@
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script src="extracted_assets/assets.js?v=1.2.1"></script>
-  <script src="app.js?v=1.2.1"></script>
+  <script src="extracted_assets/assets.js?v=1.3.2"></script>
+  <script src="app.js?v=1.3.2"></script>
 </body>
 </html>
