@@ -899,7 +899,7 @@ kbd {
   color: var(--danger);
 }
 
-/* 三人连排顶部控制卡 */
+/* 加载连排顶部控制卡 */
 .squad-head-card {
   margin-bottom: 12px;
   padding: 11px 12px;
@@ -911,7 +911,7 @@ kbd {
   gap: 9px;
 }
 .squad-head-card .slot-tabs {
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   margin-bottom: 0;
 }
 .squad-meta-row {

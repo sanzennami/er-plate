@@ -1,8 +1,9 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '1.3.3';
+  const APP_VERSION = '1.3.4';
   const FALLBACK_CHANGELOG = [
+    { version: APP_VERSION, date: '2026-12-05', items: ['加载连排新增可选的 4 号位，支持一至四人预览、透明 PNG 导出和搭配分享图。'] },
     {
       version: '1.3.3',
       date: '2026-12-05',
@@ -532,6 +533,7 @@
       makeRoleConfigByPreset({ charToken: 'YuMin', playerName: '核爆', coreTrait: '7300101', subTrait: 'havoc', borderHint: '樱花' }),
       makeRoleConfigByPreset({ charToken: 'Rio', playerName: '神秘吹风男', coreTrait: '7000601', subTrait: 'chaos', borderHint: '莉央' }),
       makeRoleConfigByPreset({ charToken: 'Luke', playerName: '鸿璐', coreTrait: '7100101', subTrait: 'havoc', borderHint: '卢克' }),
+      { ...makeRoleConfigByPreset({ charToken: 'Aya', playerName: '四号队友' }), enabled: false },
     ],
   });
 
@@ -625,7 +627,7 @@
     const base = {
       mode: 'role',
       squadSpacingVersion: 2,
-      randomLocks: { role: [{}], squad: [{}, {}, {}], team: [{}, {}, {}, {}] },
+      randomLocks: { role: [{}], squad: [{}, {}, {}, {}], team: [{}, {}, {}, {}] },
       theme: savedTheme === 'dark' ? 'dark' : 'light',
       showClosedTeamSlots: true,
       selectedTeamSlot: 0,
@@ -701,11 +703,11 @@
           ? SQUAD_GAP_DEFAULT
           : saved.squad.cardGap;
         base.squad = {
-          selectedSlot: num(saved.squad.selectedSlot, 0, 0, 2),
+          selectedSlot: Math.trunc(num(saved.squad.selectedSlot, 0, 0, defSq.members.length - 1)),
           squadNumber: saved.squad.squadNumber !== undefined ? String(saved.squad.squadNumber) : defSq.squadNumber,
           highlightMySquad: saved.squad.highlightMySquad !== false,
           cardGap: num(savedGap, defSq.cardGap, SQUAD_GAP_MIN, SQUAD_GAP_MAX),
-          members: [0, 1, 2].map((idx) => sanitizeRoleObj(saved.squad.members?.[idx], defSq.members[idx])),
+          members: defSq.members.map((member, idx) => sanitizeRoleObj(saved.squad.members?.[idx], member)),
         };
       }
       if (Array.isArray(saved.teamSlots) && saved.teamSlots.length === 4) {
@@ -1223,7 +1225,7 @@
     };
   }
 
-  // ==================== 收藏夹抽屉 & 三人加载连排顶栏 & 单人/连排共用角色编辑器 ====================
+  // ==================== 收藏夹抽屉 & 加载连排顶栏 & 单人/连排共用角色编辑器 ====================
   function weaponOptionsHtml(charKey, curWeaponKey) {
     if (!WEAPONS.length) {
       return '<option value="Arcana">圣器</option>';
@@ -1293,7 +1295,7 @@
             </div>`;
           })
           .join('')}</div>`
-      : '<div class="fav-empty">暂无收藏方案 · 配好喜欢的铭牌后点击右上角「+ 收藏当前搭配」即可随时一键复用或装填三人车队！</div>';
+      : '<div class="fav-empty">暂无收藏方案 · 配好喜欢的铭牌后点击右上角「+ 收藏当前搭配」即可随时一键复用或装填加载连排！</div>';
 
     drawer.innerHTML = `<div class="fav-drawer-head">
         <span class="fav-drawer-title">★ 我的铭牌收藏夹（浏览器本地持久保存）</span>
@@ -1405,7 +1407,7 @@
       </label>
       <div class="squad-quick-actions">
         <button type="button" class="mini-reset-btn" id="copyFromSoloBtn" title="把「单人铭牌」模式当前配好的整张卡复制到本号位">📥 导入单人铭牌至本槽</button>
-        <button type="button" class="mini-reset-btn" id="syncSquadFontBtn" title="将当前号位的字体与字号一键同步给全队 3 人">⇄ 同步字体与字号到全队</button>
+        <button type="button" class="mini-reset-btn" id="syncSquadFontBtn" title="将当前号位的字体与字号同步到全部号位">⇄ 同步字体与字号到全队</button>
       </div>
     </div>`;
 
@@ -2322,9 +2324,9 @@
         bindRoleCanvasGesture(cardNode, member, idx);
       });
 
-      el('previewEyebrow').textContent = '三人小队加载界面 · 连排预览';
+      el('previewEyebrow').textContent = '小队加载界面 · 连排预览';
       el('previewTitle').textContent = '加载连排';
-      el('slotSummary').textContent = `${count} / 3 人连排`;
+      el('slotSummary').textContent = `${count} / ${sq.members.length} 人连排`;
     } else {
       const teamFont = resolveFontFamily(state.teamFontKey, state.teamCustomFont);
       const indexedSlots = state.teamSlots
@@ -2389,13 +2391,13 @@
 
     if (isRoleLike) {
       if (el('rolePanelKicker')) {
-        el('rolePanelKicker').textContent = state.mode === 'squad' ? '三人加载界面连排' : '加载界面铭牌';
+        el('rolePanelKicker').textContent = state.mode === 'squad' ? '小队加载界面连排' : '加载界面铭牌';
       }
       if (el('rolePanelHeading')) {
         el('rolePanelHeading').textContent = state.mode === 'squad' ? '小队连排铭牌搭配' : '角色铭牌搭配';
       }
       if (el('rolePanelModeBadge')) {
-        el('rolePanelModeBadge').textContent = state.mode === 'squad' ? '3人连排' : '单人';
+        el('rolePanelModeBadge').textContent = state.mode === 'squad' ? '加载连排' : '单人';
       }
       renderFavoritesDrawer();
       renderSquadHead();
@@ -2914,7 +2916,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.style.display = 'none';
-      const modeName = state.mode === 'role' ? '角色铭牌' : state.mode === 'squad' ? '三人加载连排' : '队伍大厅';
+      const modeName = state.mode === 'role' ? '角色铭牌' : state.mode === 'squad' ? '加载连排' : '队伍大厅';
       a.download = `卢米亚铭牌工坊-${modeName}.png`;
       a.href = url;
       document.body.appendChild(a);
@@ -3344,9 +3346,11 @@
       ctx.fillText('er-plate.pages.dev', rx + rw, 788);
       ctx.restore();
     } else if (state.mode === 'squad') {
-      // 三人加载界面连排搭配分享图
+      // 加载连排搭配分享图
       const sq = state.squad;
-      const members = sq.members.filter((m) => m.enabled !== false);
+      const members = sq.members
+        .map((member, slotIndex) => ({ member, slotIndex }))
+        .filter(({ member }) => member.enabled !== false);
       const W = 1440;
       const H = 1120;
       canvas.width = W;
@@ -3374,7 +3378,7 @@
       ctx.font = `800 13.5px ${uiFont}`;
       ctx.fillStyle = pal.pillText;
       ctx.textBaseline = 'middle';
-      ctx.fillText('永恒轮回 · 三人加载连排搭配单', padX + 14, 55);
+      ctx.fillText('永恒轮回 · 加载连排搭配单', padX + 14, 55);
       ctx.restore();
 
       const sqTitle = sq.squadNumber ? `小队 #${sq.squadNumber} · ${members.length} 人加载界面铭牌连排` : `${members.length} 人加载界面铭牌连排搭配清单`;
@@ -3406,7 +3410,7 @@
       const cardH = 336;
 
       const memberThumbs = await Promise.all(
-        members.map((m) =>
+        members.map(({ member: m }) =>
           Promise.all([
             loadImg(assetPath(FOLDERS.characterPortraits, m.character)),
             loadImg(assetPath(FOLDERS.borders, m.border)),
@@ -3416,7 +3420,7 @@
         )
       );
 
-      members.forEach((m, idx) => {
+      members.forEach(({ member: m, slotIndex }, idx) => {
         const cx = startX + idx * (cardW + gap);
         const [charImg, bdImg, bgImg, avImg] = memberThumbs[idx];
         const cZh = characterDisplayName(m.characterKey) || '实验体';
@@ -3441,7 +3445,7 @@
         ctx.font = `800 12px ${uiFont}`;
         ctx.fillStyle = pal.pillText;
         ctx.textBaseline = 'middle';
-        ctx.fillText(`队员 0${idx + 1}`, cx + 25, cardY + 26.5);
+        ctx.fillText(`队员 0${slotIndex + 1}`, cx + 25, cardY + 26.5);
         ctx.restore();
 
         drawFitSingleLine(ctx, `${m.playerName || '玩家'} · ${cZh}`, cx + 92, cardY + 26.5, cardW - 108, 17, 13, 800, uiFont, pal.title);
@@ -3865,11 +3869,11 @@
       const dlUrl = URL.createObjectURL(currentShareBlob);
       const a = document.createElement('a');
       a.style.display = 'none';
-      const rawName = state.mode === 'role' ? '角色铭牌' : state.mode === 'squad' ? '三人加载连排' : '队伍大厅';
+      const rawName = state.mode === 'role' ? '角色铭牌' : state.mode === 'squad' ? '加载连排' : '队伍大厅';
       const shareName = state.mode === 'role'
         ? `${characterDisplayName(state.role.characterKey) || '角色'}搭配单`
         : state.mode === 'squad'
-          ? '三人加载连排搭配单'
+          ? '加载连排搭配单'
           : '队伍大厅搭配单';
       const suffix = shareModalIsRaw ? rawName : shareName;
       a.download = `卢米亚铭牌工坊-${suffix}.png`;
