@@ -1,8 +1,16 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '1.3.6';
+  const APP_VERSION = '1.3.7';
   const FALLBACK_CHANGELOG = [
+    {
+      version: '1.3.7',
+      date: '2026-12-24',
+      items: [
+        "增量同步新皮肤立绘：半身 +2 张 / 全身 +2 张（含「黛比&玛莲 (CLEAR & FAIL)」「希瑟拉 (DIEIN)」等）",
+        "新增装扮（真实游戏资源）：铭牌边框 +19 款、人物背景板 +19 张、队伍大厅背景 +18 张、玩家头像 +22 枚（含「希瑟拉 (DIEIN) 边框」「黛比&玛莲 (CLEAR & FAIL) 边框」「希瑟拉 (DIEIN) 背景」「黛比&玛莲 (CLEAR & FAIL) 背景」等）",
+      ],
+    },
     {
       version: '1.3.6',
       date: '2026-12-19',
